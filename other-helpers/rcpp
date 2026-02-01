@@ -1,0 +1,263 @@
+#!/bin/bash
+
+# Color definitions (using tput for portability)
+if command -v tput >/dev/null; then
+    RED=$(tput setaf 1)
+    GREEN=$(tput setaf 2)
+    YELLOW=$(tput setaf 3)
+    BLUE=$(tput setaf 4)
+    MAGENTA=$(tput setaf 5)
+    CYAN=$(tput setaf 6)
+    BOLD=$(tput bold)
+    RESET=$(tput sgr0)
+else
+    RED="\033[1;31m"
+    GREEN="\033[1;32m"
+    YELLOW="\033[1;33m"
+    BLUE="\033[1;34m"
+    MAGENTA="\033[1;35m"
+    CYAN="\033[1;36m"
+    BOLD="\033[1m"
+    RESET="\033[0m"
+fi
+
+# Default settings
+COMPILE_ONLY=false
+TIME=false
+WARN=true
+HELP=false
+MULTIPLE_TESTCASES=false
+NAME=""
+INPUT=""
+OUTPUT_BIN=""
+TEST_DIR=""
+BIN_DIR=~/tmp/.build
+
+# Display help information
+show_help() {
+    cat <<EOF
+${BOLD}Usage:${RESET} $0 [options] <program_name.cpp> [input_file|test_directory]
+
+Compiles and runs C++ programs with flexible execution options.
+
+${BOLD}Options:${RESET}
+  -c, --compile-only    Compile only (do not execute)
+  -o, --output <path>   Specify output binary path (requires --compile-only)
+  -t, --time            Display time and resource usage statistics
+  -nw, --no-warnings    Disable warnings and build with optimizations (-O2)
+  -m, --multiple        Run multiple test cases from directory (requires test directory)
+  -h, --help            Show this help message
+
+${BOLD}Positional arguments:${RESET}
+  program_name.cpp      C++ source file (with .cpp extension)
+  input_file            Input file for program redirection
+  test_directory        Directory containing test cases (for --multiple)
+
+${BOLD}Test case format:${RESET}
+  In test_directory: 
+    1.in, 1.out
+    2.in, 2.out
+    ... etc.
+
+${BOLD}Examples:${RESET}
+  $0 myprogram.cpp              # Build and run normally
+  $0 -t myprogram.cpp data.in   # Run with timing and input redirection
+  $0 -c myprogram.cpp -o ./bin  # Compile only to specific location
+  $0 -m myprogram.cpp ./tests   # Run multiple test cases
+EOF
+}
+
+# Enhanced error handling function
+error_exit() {
+    echo -e "${BOLD}${RED}Error:${RESET}${RED} $1${RESET}" >&2
+    exit 1
+}
+# Reorder and parse arguments to accept options anywhere
+POSITIONAL=()
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -c|--compile-only) COMPILE_ONLY=true; shift ;;
+        -o|--output)
+            [[ -z "$2" ]] && error_exit "Missing argument for $1"
+            OUTPUT_BIN="$2"
+            shift 2 ;;
+        -t|--time) TIME=true; shift ;;
+        -nw|--no-warnings) WARN=false; shift ;;
+        -m|--multiple) MULTIPLE_TESTCASES=true; shift ;;
+        -h|--help) HELP=true; shift ;;
+        --) shift; break ;;
+        -*) error_exit "Unknown option: $1" ;;
+        *) POSITIONAL+=("$1"); shift ;;
+    esac
+done
+
+# Restore positional parameters
+set -- "${POSITIONAL[@]}"
+
+# Assign positional arguments
+if [[ -n "$1" ]]; then
+    NAME="$1"; shift
+fi
+if [[ -n "$1" ]]; then
+    INPUT="$1"; shift
+fi
+if [[ $# -gt 0 ]]; then
+    error_exit "Too many arguments: '$*'"
+fi
+
+# Show help if requested
+if $HELP; then
+    show_help
+    exit 0
+fi
+
+# Validate program name
+if [[ -z "$NAME" ]]; then
+    error_exit "Missing program name"
+fi
+
+# Validate source file extension
+if [[ "$NAME" != *.cpp ]]; then
+    NAME="${NAME}.cpp"
+fi
+
+# Validate source file existence
+if [[ ! -f "$NAME" ]]; then
+    error_exit "Source file '$NAME' not found"
+fi
+
+# Set base name for binary
+BASE_NAME=$(basename "$NAME" .cpp)
+
+# Handle output binary path
+if $COMPILE_ONLY && [[ -n "$OUTPUT_BIN" ]]; then
+    BIN="$OUTPUT_BIN"
+    # Ensure directory exists
+    mkdir -p "$(dirname "$BIN")" || error_exit "Failed to create output directory"
+elif $COMPILE_ONLY; then
+    error_exit "Output path required for compile-only mode (-o)"
+else
+    mkdir -p "$BIN_DIR" || error_exit "Failed to create build directory '$BIN_DIR'"
+    BIN="$BIN_DIR/$BASE_NAME"
+fi
+
+# Set compilation flags
+if $WARN; then
+    CXXFLAGS="-std=c++23 -g -Wall -DSICKBOY -Wextra -Wshadow -fsanitize=address,undefined"
+else
+    CXXFLAGS="-std=c++23 -O2"
+fi
+
+# Build executable with colorized output
+echo -e "${BOLD}${CYAN}Compiling:${RESET} ${YELLOW}$NAME${RESET} ${CYAN}->${RESET} ${YELLOW}$BIN${RESET}"
+g++ $CXXFLAGS "$NAME" -o "$BIN" || error_exit "Compilation failed"
+
+# Stop here if compile-only mode
+if $COMPILE_ONLY; then
+    echo -e "${BOLD}${GREEN}Compilation successful.${RESET} Binary: ${YELLOW}$BIN${RESET}"
+    exit 0
+fi
+
+# Handle multiple test cases
+if $MULTIPLE_TESTCASES; then
+    TEST_DIR="${INPUT:-./tests}"
+    
+    # Validate test directory
+    if [[ ! -d "$TEST_DIR" ]]; then
+        error_exit "Test directory '$TEST_DIR' not found"
+    fi
+    
+    # Find and process test cases
+    echo -e "${BOLD}${CYAN}Running test cases from:${RESET} ${YELLOW}$TEST_DIR${RESET}"
+    PASSED=0
+    TOTAL=0
+    
+    # Find all .in files safely
+    while IFS= read -r -d $'\0' TEST_IN; do
+        # Get test case number
+        TEST_NUM=$(basename "$TEST_IN" .in)
+        TEST_OUT="${TEST_IN%.in}.out"
+        
+        # Validate test files
+        if [[ ! -f "$TEST_OUT" ]]; then
+            echo -e "  ${YELLOW}[SKIP]${RESET} $TEST_NUM - Missing .out file"
+            continue
+        fi
+        
+        TOTAL=$((TOTAL + 1))
+        
+        # Run test
+        TEMP_OUT=$(mktemp)
+        START_TIME=$(date +%s%3N)
+        "$BIN" < "$TEST_IN" > "$TEMP_OUT" 2>&1
+        EXIT_STATUS=$?
+        END_TIME=$(date +%s%3N)
+        ELAPSED_MS=$((END_TIME - START_TIME))
+        
+        # Compare results
+        if ! diff -q "$TEMP_OUT" "$TEST_OUT" >/dev/null; then
+            echo -e "  ${RED}[FAIL]${RESET} $TEST_NUM (${ELAPSED_MS}ms)"
+            echo -e "    ${CYAN}Expected:${RESET}"
+            sed 's/^/      /' "$TEST_OUT"
+            echo -e "    ${MAGENTA}Got:${RESET}"
+            sed 's/^/      /' "$TEMP_OUT"
+        else
+            echo -e "  ${GREEN}[PASS]${RESET} $TEST_NUM (${ELAPSED_MS}ms)"
+            PASSED=$((PASSED + 1))
+        fi
+        
+        rm -f "$TEMP_OUT"
+    done < <(find "$TEST_DIR" -name '*.in' -print0)
+    
+    # Print summary
+    echo -e "\n${BOLD}Test Results:${RESET}"
+    echo -e "  ${CYAN}Passed:${RESET} $PASSED/$TOTAL"
+    if [[ $PASSED -eq $TOTAL ]]; then
+        echo -e "  ${BOLD}${GREEN}Status: ALL TESTS PASSED${RESET}"
+        exit 0
+    else
+        echo -e "  ${BOLD}${RED}Status: TEST FAILURES${RESET}"
+        exit 1
+    fi
+fi
+
+# Normal execution with optional input file
+if [[ -n "$INPUT" ]]; then
+    # Validate input file
+    if [[ ! -f "$INPUT" ]]; then
+        error_exit "Input file '$INPUT' not found"
+    fi
+    if [[ ! -r "$INPUT" ]]; then
+        error_exit "Input file '$INPUT' is not readable"
+    fi
+    REDIRECT_MSG=" with input ${YELLOW}$INPUT${RESET}"
+fi
+
+# Execute with appropriate settings
+echo -e "${BOLD}${CYAN}Executing program${RESET}${REDIRECT_MSG}${RESET}"
+if $TIME; then
+    echo -e "${BOLD}${MAGENTA}Resource monitoring enabled${RESET}"
+    START_TIME=$(date +%s%3N)
+    if [[ -n "$INPUT" ]]; then
+        /usr/bin/time -f "\n${BOLD}Resource Usage:${RESET}\n  ${CYAN}Time:${RESET} %E\n  ${CYAN}Memory:${RESET} %M KB" "$BIN" < "$INPUT"
+    else
+        /usr/bin/time -f "\n${BOLD}Resource Usage:${RESET}\n  ${CYAN}Time:${RESET} %E\n  ${CYAN}Memory:${RESET} %M KB" "$BIN"
+    fi
+    EXIT_STATUS=$?
+    END_TIME=$(date +%s%3N)
+    ELAPSED_MS=$((END_TIME - START_TIME))
+    echo -e "${CYAN}Elapsed Time:${RESET} ${ELAPSED_MS} ms"
+else
+    if [[ -n "$INPUT" ]]; then
+        "$BIN" < "$INPUT"
+    else
+        "$BIN"
+    fi
+    EXIT_STATUS=$?
+fi
+
+# Capture and report program exit status
+if [[ $EXIT_STATUS -ne 0 ]]; then
+    echo -e "${BOLD}${YELLOW}Warning: Program exited with non-zero status:${RESET} ${RED}$EXIT_STATUS${RESET}"
+fi
+exit $EXIT_STATUS

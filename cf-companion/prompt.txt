@@ -1,0 +1,33 @@
+    create a project with following things in pure html/css/js
+
+    - it is for codeforces, and i will provide the api keys
+    - site should be completely locally working
+    - it should have login page for getting and testing the apikeys which user will give
+    - it should have main page where following things can be done
+        - Initially all the page the would have is a list of past contests given vai this site with some stats
+            - There should be stats about how many problems of each type (ABCD) from each division have been solved
+            - Average time taken on each problem
+            - And other interesting stats with graphs and all
+        - It would have an option to create a new contest
+        - In the new contest creation page, there should be following things
+            - Menu to select one of div 1, div2, div3, div4
+            - Then another menu to select number of As Bs Cs and so on 
+            - After that duration of the contest
+            - How would you get these problems?
+                - you would fetch max(given counts) number of contests and pick the required count of problems of each letter
+                    - this can be done via codeforces api
+                - after that you will provide the problem names which when clicked lead to the codeofrces where user will solve the problem
+            - Once the contest is started, there should be countdown
+            - there should also be a button to refresh the stats, when user hits it, you will fetch whether or not he just solved some problems from your list
+            and accordingly update the ui to reflect that including ui changes when user hits wrong submission or tle or anything that changes in problems form user
+            should be reflected
+            - problems should be displayed in increasing difficulty
+            - once the contest timer ends, you would fetch the changes to store them update stats (that you show in start page)
+            - now for this specific contest you would show user the time taken for each problem, number of wrong vs correct submissions, time taken etc
+            - prefer charts and visisual things rather than just pure text
+
+
+    make sure everything is very clean, beautiful, modern looking and dark mode
+    make sure there on the side bar you log everything and if anything expected happens you log that as well
+    make sure that you handle edge cases, errors that might occur and work accordingly
+    also make sure to let user know what process is happening if something is taking time (like requesting api)
