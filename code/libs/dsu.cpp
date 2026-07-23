@@ -6,16 +6,17 @@ struct DSU {
     iota(all(parent), 0);
   }
 
-  void unite(int x, int y) {
+  bool unite(int x, int y) {
     x = find(x);
     y = find(y);
     if (x == y)
-      return;
+      return false;
     if (size[x] < size[y])
       swap(x, y);
     size[x] += size[y];
     parent[y] = x;
     count--;
+    return true;
   }
 
   int getComponentCount() {

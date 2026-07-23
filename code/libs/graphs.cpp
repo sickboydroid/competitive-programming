@@ -316,11 +316,12 @@ void dagSSSP(vector<vector<int>>& graph, int start, vector<int>& dist, vector<in
   }
 }
 
+// Kosraju algorithm for finding SCCs
 vector<vector<int>> getSCCs(vector<vector<int>>& graph, vector<vector<int>>& revGraph) {
   int n = graph.size();
   vector<int> order;
   order.reserve(n);
-  vector<bool> vis(n);
+  vector<char> vis(n);
   auto dfsGetTout = [&](auto& self, int u) -> void {
     vis[u] = true;
     for (int& v : graph[u]) {
